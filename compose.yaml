@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_USER: ${APP_USER:-investidor}
+      APP_PASSWORD: ${APP_PASSWORD:?Defina APP_PASSWORD}
+      READ_API_KEY: ${READ_API_KEY:-}
+      LOT_API_KEY: ${LOT_API_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - carteira:/app/data
+volumes:
+  carteira:
