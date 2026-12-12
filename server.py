@@ -1,6 +1,6 @@
 import os, json, secrets, base64, pathlib, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from market import Market, alerts
+from market import Market, alerts, thresholds
 ROOT=pathlib.Path(__file__).parent
 DATA=pathlib.Path(os.getenv('DATA_FILE',str(ROOT/'data'/'state.json')))
 USER=os.getenv('APP_USER','investidor'); PASSWORD=os.environ['APP_PASSWORD']
@@ -25,7 +25,7 @@ def catalog():
  return dict(m,quotes=sorted(rows,key=lambda q:(q['name'],q['end'])))
 def validated(x):
  if not isinstance(x,dict): raise ValueError()
- allowed='request_id asset basis name code amount buy end rate eval quote acc market infl target agent cost quantity purchasePU quote_id tax'.split()
+ allowed='request_id asset basis name code amount buy end rate eval quote acc market infl target radar pre_meta agent cost quantity purchasePU quote_id tax'.split()
  if set(x)-set(allowed): raise ValueError('Campos desconhecidos')
  def number(k,default=None,minimum=-99.999,maximum=10000):
   n=x.get(k,default)
@@ -61,7 +61,8 @@ def validated(x):
   acc=number('acc',0 if idx=='fixed' or day==buy else None),infl=number('infl',0 if idx=='fixed' else None),
   market=number('market',q['rate'] if q else rate if idx=='cdi' or day==buy or 'quote' in x else None),
   quote=number('quote',None,0,1e13) if 'quote' in x else '',cost=number('cost',None,0,1e12) if 'cost' in x else '',
-  target=number('target',80,0,100),agent=number('agent',0,0,100))
+  target=number('target',80,0,100),radar=number('radar',65,0,100),pre_meta=number('pre_meta',75,0,100),agent=number('agent',0,0,100))
+ thresholds(t)
  if idx=='fixed' and (t['acc'] or t['infl']): raise ValueError('fixed')
  if q and q['coupon'] and 'quote' not in x and q['date']<buy: raise ValueError('quote')
  return t
@@ -116,6 +117,9 @@ class App(BaseHTTPRequestHandler):
    if not 0<size<=2000000: raise ValueError()
    s=json.loads(self.rfile.read(size))
    if not isinstance(s,dict) or not all(isinstance(s.get(k),list) for k in ('lots','history')): raise ValueError()
+   for lot in s['lots']:
+    if not isinstance(lot,dict): raise ValueError()
+    thresholds(lot)
    with LOCK:
     if self.headers.get('If-Match')!=tag(current()):return self.reply(412,b'{}')
     DATA.parent.mkdir(parents=True,exist_ok=True); tmp=DATA.with_suffix('.tmp'); tmp.write_text(json.dumps(s,ensure_ascii=False,allow_nan=False),encoding='utf-8'); os.chmod(tmp,0o600); tmp.replace(DATA); self.etag=tag(current())

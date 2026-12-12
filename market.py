@@ -33,6 +33,34 @@ class Market:
   while True: self.refresh(); time.sleep(3600)
 def ir(d): return .225 if d<=180 else .20 if d<=360 else .175 if d<=720 else .15
 def days(a,b): return (dt.date.fromisoformat(b)-dt.date.fromisoformat(a)).days
+def thresholds(lot):
+ # Percentages. Keep the requested pair for future changes to target.
+ radar, pre, target = (float(lot.get(k, default)) for k, default in
+                       [('radar',65), ('pre_meta',75), ('target',80)])
+ if not (0 < radar < pre <= 100 and 0 <= target <= 100):
+  raise ValueError('Faixas inválidas')
+ if pre >= target:
+  radar, pre = (radar / pre) * (target * 15 / 16), target * 15 / 16
+ return radar, pre, target
+
+def classify(lot, capture, principal, net, maturity):
+ radar, pre, target = thresholds(lot)
+ if net < principal:
+  kind = 'prejuizo'
+ elif capture is None:
+  kind = 'acompanhamento'
+ elif capture >= target/100:
+  kind = 'meta'
+ elif capture >= pre/100:
+  kind = 'pre_meta'
+ elif capture >= radar/100:
+  kind = 'radar'
+ else:
+  kind = 'acompanhamento'
+ return dict(kind=kind, radar=radar, pre_meta=pre, target=target,
+             distance_pp=None if capture is None else round(max(0,target-100*capture),6),
+             distance_brl=None if capture is None else round(max(0,principal+(maturity-principal)*target/100-net),2))
+
 def alerts(state,market):
  out=[]; today=dt.datetime.now(dt.timezone(dt.timedelta(hours=-3))).date().isoformat()
  for t in state.get('lots',[]):
@@ -49,7 +77,8 @@ def alerts(state,market):
    # Approximate nominal maturity from purchase rate and explicit annual inflation assumption.
    m=p*(1+float(t['rate'])/100)**(total/365.25)*(1+(0 if q['basis']=='fixed' else float(t['infl']))/100)**(total/365.25); m=m-fees(m,total)-max(0,m-p)*ir(total)
    capture=(n-p)/(m-p) if m>p else None
-   kind='meta' if capture is not None and capture>=float(t['target'])/100 and n>=p else 'prejuizo' if n<p else 'acompanhamento'
-   out.append({'id':str(t['id'])+':'+q['date']+':'+kind,'title':t['name'],'kind':kind,'quote_date':q['date'],'net_estimate':round(n,2),'maturity_estimate':round(m,2),'capture':capture,'days_remaining':left,'ir':ir(d),'estimated':True})
+   band=classify(t,capture,p,n,m)
+   kind=band['kind']
+   out.append({'id':str(t['id'])+':'+q['date']+':'+kind,'title':t['name'],**band,'lot_id':str(t['id']),'updated':market.get('updated'),'error':market.get('error'),'quote_date':q['date'],'net_estimate':round(n,2),'maturity_estimate':round(m,2),'capture':capture,'days_remaining':left,'ir':ir(d),'estimated':True})
   except (ValueError,TypeError,KeyError,OverflowError): continue
  return out
